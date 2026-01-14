@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>65kg Growth Portal</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --bg: #0e1117; --card: #262730; --text: #fafafa; --accent: #ff4b4b; --green: #0df2c9; }
+        body { background-color: var(--bg); color: var(--text); font-family: sans-serif; margin: 0; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; }
+        
+        /* Cards */
+        .card { background: var(--card); padding: 15px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        h2, h3 { margin-top: 0; border-bottom: 1px solid #444; padding-bottom: 10px; }
+        
+        /* Inputs */
+        .input-group { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+        input, select { padding: 10px; border-radius: 5px; border: 1px solid #444; background: #111; color: white; flex: 1; }
+        button { padding: 10px 20px; border-radius: 5px; border: none; cursor: pointer; font-weight: bold; }
+        .btn-save { background: var(--green); color: black; width: 100%; }
+        .btn-ai { background: var(--accent); color: white; }
+
+        /* Grid for Graphs */
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        @media (max-width: 600px) { .grid { grid-template-columns: 1fr; } }
+        canvas { max-height: 200px; }
+
+        /* Chat */
+        .chat-box { height: 300px; overflow-y: auto; background: #111; padding: 10px; border-radius: 5px; display: flex; flex-direction: column; gap: 10px; }
+        .msg { padding: 8px 12px; border-radius: 15px; max-width: 80%; line-height: 1.4; }
+        .msg.user { background: #444; align-self: flex-end; color: white; }
+        .msg.ai { background: #004d40; align-self: flex-start; color: #e0f2f1; border: 1px solid var(--green); }
+        .loading { font-style: italic; color: #888; font-size: 0.9em; }
+
+        /* History Table */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.9em; }
+        th, td { text-align: left; padding: 8px; border-bottom: 1px solid #444; }
+        th { color: #888; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚀 My 65kg Growth Portal</h1>
+
+    <div class="card">
+        <h3>📝 Daily Entry</h3>
+        <div class="input-group">
+            <input type="number" id="weight" placeholder="Weight (kg)" step="0.1" value="55.2">
+            <input type="number" id="glucose" placeholder="Glucose (mmol/L)" step="0.1" value="13.6">
+            <select id="trend">
+                <option value="→">→ Stable</option>
+                <option value="↑">↑ Rising</option>
+                <option value="↓">↓ Falling</option>
+            </select>
+        </div>
+        <div class="input-group">
+            <input type="time" id="bedTime" value="23:00">
+            <input type="time" id="wakeTime" value="07:00">
+            <input type="text" id="notes" placeholder="Notes (e.g. Stir Fry)">
+        </div>
+        <button class="btn-save" onclick="saveData()">💾 SAVE ENTRY</button>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h3>⚖️ Weight (Goal: 65kg)</h3>
+            <canvas id="weightChart"></canvas>
+        </div>
+        <div class="card">
+            <h3>🩸 Glucose Trends</h3>
+            <canvas id="glucoseChart"></canvas>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>💤 Sleep Duration (Target: 8h)</h3>
+        <canvas id="sleepChart"></canvas>
+    </div>
+
+    <div class="card">
+        <h3>🔥 Calorie Tally: <span id="totalKcal">0</span> kcal</h3>
+        <div class="input-group">
+            <input type="text" id="foodInput" placeholder="Enter food (e.g. '1 large muffin')">
+            <button class="btn-ai" onclick="askAI('calories')">Add via AI</button>
+        </div>
+        <div style="background: #444; height: 10px; border-radius: 5px; margin-top:10px;">
+            <div id="progressBar" style="background: var(--accent); width: 0%; height: 100%; border-radius: 5px;"></div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>💬 Growth Partner Chat</h3>
+        <div id="chatWindow" class="chat-box">
+            <div class="msg ai">Hello! I'm ready. Ask about Creon, meals, or sugar spikes.</div>
+        </div>
+        <div class="input-group" style="margin-top: 10px;">
+            <input type="text" id="chatInput" placeholder="Type your question here...">
+            <button class="btn-ai" onclick="askAI('chat')">Send</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3>📓 History</h3>
+        <table id="historyTable">
+            <thead><tr><th>Date</th><th>Wt</th><th>Glu</th><th>Sleep</th><th>Notes</th></tr></thead>
+            <tbody id="historyBody"></tbody>
+        </table>
+        <button onclick="clearData()" style="background: #333; color: #888; margin-top: 10px; width: 100%;">Reset All Data</button>
+    </div>
+</div>
+
+<script>
+    // --- CONFIG ---
+    const API_KEY = "AIzaSyAxknnmKqG90os-bsX68x5zebfoYYA2H4M"; // Your Key
+    const USER_DISLIKES = "Tuna and Coleslaw";
+    
+    // --- STATE ---
+    let historyData = JSON.parse(localStorage.getItem('growthData')) || [
+        {date: "2026-01-12 08:30", weight: 55.0, glucose: 10.2, sleep: 7.5, notes: "Start"},
+        {date: "2026-01-13 09:30", weight: 55.2, glucose: 13.6, sleep: 6.0, notes: "Stir Fry"}
+    ];
+    let currentKcal = 0;
+
+    // --- INITIALIZE ---
+    window.onload = function() {
+        renderCharts();
+        renderTable();
+    };
+
+    // --- CORE FUNCTIONS ---
+    function saveData() {
+        const w = parseFloat(document.getElementById('weight').value);
+        const g = parseFloat(document.getElementById('glucose').value);
+        const bed = document.getElementById('bedTime').value;
+        const wake = document.getElementById('wakeTime').value;
+        const note = document.getElementById('notes').value;
+
+        // Sleep Calc
+        const bDate = new Date(`2000-01-01T${bed}`);
+        const wDate = new Date(`2000-01-01T${wake}`);
+        let diff = (wDate - bDate) / 1000 / 60 / 60; // hours
+        if (diff < 0) diff += 24; // Crossed midnight
+
+        const entry = {
+            date: new Date().toLocaleString('en-GB', { month: 'numeric', day: 'numeric', hour: '2-digit', minute:'2-digit'}),
+            weight: w,
+            glucose: g,
+            sleep: diff.toFixed(1),
+            notes: note
+        };
+
+        historyData.push(entry);
+        localStorage.setItem('growthData', JSON.stringify(historyData));
+        renderCharts();
+        renderTable();
+        alert("Saved!");
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById('historyBody');
+        tbody.innerHTML = "";
+        historyData.slice().reverse().forEach(row => {
+            tbody.innerHTML += `<tr><td>${row.date}</td><td>${row.weight}</td><td>${row.glucose}</td><td>${row.sleep}h</td><td>${row.notes}</td></tr>`;
+        });
+    }
+
+    function clearData() {
+        if(confirm("Delete all history?")) {
+            localStorage.removeItem('growthData');
+            location.reload();
+        }
+    }
+
+    // --- CHARTS (Using Chart.js) ---
+    let wChart, gChart, sChart;
+    function renderCharts() {
+        const labels = historyData.map(d => d.date);
+        
+        // Weight
+        if(wChart) wChart.destroy();
+        wChart = new Chart(document.getElementById('weightChart'), {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: 'Weight', data: historyData.map(d=>d.weight), borderColor: '#0df2c9', tension: 0.3 }] },
+            options: { scales: { y: { min: 40, max: 70 } } }
+        });
+
+        // Glucose
+        if(gChart) gChart.destroy();
+        gChart = new Chart(document.getElementById('glucoseChart'), {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: 'Glucose', data: historyData.map(d=>d.glucose), borderColor: '#ff4b4b', tension: 0.3 }] },
+            options: { scales: { y: { min: 0, max: 25 } }, plugins: { annotation: { annotations: { box1: { type: 'box', yMin: 4, yMax: 10, backgroundColor: 'rgba(0, 255, 0, 0.1)' } } } } }
+        });
+
+        // Sleep
+        if(sChart) sChart.destroy();
+        sChart = new Chart(document.getElementById('sleepChart'), {
+            type: 'bar',
+            data: { labels: labels, datasets: [{ label: 'Hours', data: historyData.map(d=>d.sleep), backgroundColor: '#636EFA' }] },
+            options: { scales: { y: { min: 0, max: 12 } } }
+        });
+    }
+
+    // --- AI ENGINE (Direct Fetch) ---
+    async function askAI(mode) {
+        const chatBox = document.getElementById('chatWindow');
+        const input = mode === 'calories' ? document.getElementById('foodInput') : document.getElementById('chatInput');
+        const prompt = input.value;
+        if (!prompt) return;
+
+        // UI Updates
+        if (mode === 'chat') {
+            chatBox.innerHTML += `<div class="msg user">${prompt}</div>`;
+            chatBox.innerHTML += `<div class="msg ai loading" id="loading">Thinking...</div>`;
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        // Construct System Prompt
+        const stats = historyData[historyData.length - 1];
+        const context = `User Stats: Weight ${stats.weight}kg, Glucose ${stats.glucose}, Last Sleep ${stats.sleep}h. Dislikes: ${USER_DISLIKES}. Goal: 65kg.`;
+        
+        let finalPrompt = "";
+        if (mode === 'calories') {
+            finalPrompt = `Return ONLY the integer number of calories for: ${prompt}. No text.`;
+        } else {
+            finalPrompt = `You are a clinical growth assistant. ${context}. User asks: ${prompt}. Keep it short.`;
+        }
+
+        // CALL GOOGLE API
+        try {
+            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${API_KEY}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: finalPrompt }] }] })
+            });
+            
+            const data = await response.json();
+            const text = data.candidates[0].content.parts[0].text;
+
+            if (mode === 'calories') {
+                const num = parseInt(text.match(/\d+/)[0]);
+                currentKcal += num;
+                document.getElementById('totalKcal').innerText = currentKcal;
+                document.getElementById('progressBar').style.width = Math.min((currentKcal/2400)*100, 100) + "%";
+                chatBox.innerHTML += `<div class="msg ai">✅ Added <b>${num} kcal</b> for ${prompt}. Total: ${currentKcal}</div>`;
+            } else {
+                document.getElementById('loading').remove();
+                chatBox.innerHTML += `<div class="msg ai">${text}</div>`; // Markdown rendering not supported in simple HTML, plain text only
+            }
+
+        } catch (e) {
+            if(document.getElementById('loading')) document.getElementById('loading').innerText = "⚠️ Error connecting to AI.";
+            console.error(e);
+        }
+        
+        input.value = "";
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+</script>
+</body>
+</html>
